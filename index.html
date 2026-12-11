@@ -205,7 +205,23 @@ const rank=(ex,sid)=>{const m=ex.scores?.[sid];if(m===undefined||m==='')return n
 const r1=x=>Math.round(x*10)/10;
 
 /* ---------- 렌더 ---------- */
-async function go(p,reload=true){Object.assign(st,p);if(reload)await loadAll();ME=byId('users',meId())||null;render()}
+const lsGet=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
+const lsSet=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+async function kicked(){
+  await sb.auth.signOut({scope:'local'}).catch(()=>{});
+  AUTH=null;ME=null;lsSet('mr_sess','');closeM();st.page='login';render();
+  const e=$('#lerr');if(e)e.textContent='다른 기기에서 같은 계정으로 로그인해서 이 기기는 로그아웃됐어요.';
+}
+const sessBad=u=>u&&u.sess&&u.sess!==lsGet('mr_sess');
+async function sessCheck(){
+  if(!AUTH||!ME)return;
+  const{data,error}=await sb.from('docs').select('data').eq('col','users').eq('id',AUTH);
+  if(error||!data||!data[0])return;
+  if(sessBad(data[0].data))await kicked();
+}
+setInterval(()=>{sessCheck().catch(()=>{})},30000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sessCheck().catch(()=>{})});
+async function go(p,reload=true){Object.assign(st,p);if(reload)await loadAll();ME=byId('users',meId())||null;if(sessBad(ME)){await kicked();return}render()}
 function render(){
   const ae=document.activeElement,fk=ae&&ae.dataset&&ae.dataset.c?`[data-c="${ae.dataset.c}"]${ae.dataset.id?`[data-id="${ae.dataset.id}"]`:''}`:null;
   draw();
@@ -531,7 +547,7 @@ const A={
   toggleDrop(){st.drop=!st.drop;render()},
   pub(d){st.drop=false;go({page:'board',btab:d.v,read:''})},
   set(d){st[d.k]=d.v;if(d.k==='lt'||d.k==='lec')st.ses='';render()},
-  async logout(){await sb.auth.signOut();AUTH=null;ME=null;await go({page:'',lec:'',ses:''})},
+  async logout(){await sb.auth.signOut({scope:'local'});lsSet('mr_sess','');AUTH=null;ME=null;await go({page:'',lec:'',ses:''})},
   wk(d){st.wk=d.v==='0'?0:Number(st.wk||0)+Number(d.v);render()},
   openLec(d){go({page:'lectures',stu:'',lec:d.id,lt:'ses',ses:''})},
   openSes(d){go({ses:d.id,st:'att',exam:''})},
@@ -615,7 +631,7 @@ const CH={
   child(el){st.child=el.value;render()},
 };
 const F={
-  async login(o){const ph=dg(o.phone);$('#lerr').textContent='';const{data,error}=await sb.auth.signInWithPassword({email:email(ph),password:apw(o.pw)});if(error){$('#lerr').textContent='번호 또는 비밀번호가 맞지 않아요.';return}AUTH=data.user.id;await go({page:'home',lec:'',ses:''});if(!ME){await sb.auth.signOut();AUTH=null;st.page='login';render();$('#lerr').textContent='등록된 회원 정보가 없어요. 선생님께 문의해 주세요.'}},
+  async login(o){const ph=dg(o.phone);$('#lerr').textContent='';const{data,error}=await sb.auth.signInWithPassword({email:email(ph),password:apw(o.pw)});if(error){$('#lerr').textContent='번호 또는 비밀번호가 맞지 않아요.';return}AUTH=data.user.id;lsSet('mr_sess','');await loadAll();ME=byId('users',AUTH)||null;if(ME){const sid=uid();lsSet('mr_sess',sid);await sb.auth.signOut({scope:'others'}).catch(()=>{});try{await rpc('set_sess',{sid});ME.sess=sid}catch(e){lsSet('mr_sess','')}}await go({page:'home',lec:'',ses:''},false);if(!ME){await sb.auth.signOut();AUTH=null;st.page='login';render();$('#lerr').textContent='등록된 회원 정보가 없어요. 선생님께 문의해 주세요.'}},
   async pw(o){const err=$('#perr');if(!ME.must){const r=await sb.auth.signInWithPassword({email:email(ME.phone),password:apw(o.old)});if(r.error){err.textContent='현재 비밀번호가 맞지 않아요.';return}}if(o.p1.length<4){err.textContent='4자 이상으로 정해 주세요.';return}if(o.p1==='0000'){err.textContent='0000은 쓸 수 없어요.';return}if(o.p1!==o.p2){err.textContent='두 비밀번호가 달라요.';return}const{error}=await sb.auth.updateUser({password:apw(o.p1)});if(error){err.textContent='저장하지 못했어요: '+error.message;return}await rpc('clear_must',{});ME.must=false;await load('users');toast('비밀번호를 저장했어요');st.page='home';render()},
   async lecEdit(o){await freshSave('lectures',st.lec,l=>Object.assign(l,o));toast('저장했어요');render()},
   async wage(o){const w=Number(o.wage)||0;if(w<=0){toast('시급을 넣어 주세요');return}const id='wage_'+ME.id;await load('worklogs');await save('worklogs',{id,type:'wage',owner:ME.id,ownerName:ME.name,wage:w});toast('시급을 저장했어요');render()},
@@ -629,7 +645,7 @@ document.addEventListener('input',e=>{const el=e.target.closest('[data-c=uq],[da
 document.addEventListener('submit',e=>{const f=e.target.closest('[data-f]');if(!f)return;e.preventDefault();const o=Object.fromEntries(new FormData(f).entries());Promise.resolve(F[f.dataset.f](o,f)).catch(err=>toast('오류: '+(err.message||err)))});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeM()});
 
-(async()=>{const{data}=await sb.auth.getSession();AUTH=data.session?.user?.id||null;await loadAll();ME=byId('users',AUTH)||null;if(ME)st.page='home';render()})().catch(e=>{$('#app').innerHTML='<div class="land"><p>불러오지 못했어요. 새로고침해 주세요.</p></div>'});
+(async()=>{const{data}=await sb.auth.getSession();AUTH=data.session?.user?.id||null;await loadAll();ME=byId('users',AUTH)||null;if(sessBad(ME)){await kicked();return}if(ME)st.page='home';render()})().catch(e=>{$('#app').innerHTML='<div class="land"><p>불러오지 못했어요. 새로고침해 주세요.</p></div>'});
 }
 </script>
 </body>
