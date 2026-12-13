@@ -207,8 +207,11 @@ const r1=x=>Math.round(x*10)/10;
 /* ---------- 렌더 ---------- */
 const lsGet=k=>{try{return localStorage.getItem(k)||''}catch(e){return''}};
 const lsSet=(k,v)=>{try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}};
+let KICKING=false;
 async function kicked(){
+  if(KICKING)return;KICKING=true;
   await sb.auth.signOut({scope:'local'}).catch(()=>{});
+  KICKING=false;
   AUTH=null;ME=null;lsSet('mr_sess','');closeM();st.page='login';render();
   const e=$('#lerr');if(e)e.textContent='다른 기기에서 같은 계정으로 로그인해서 이 기기는 로그아웃됐어요.';
 }
@@ -216,10 +219,13 @@ const sessBad=u=>u&&u.sess&&u.sess!==lsGet('mr_sess');
 async function sessCheck(){
   if(!AUTH||!ME)return;
   const{data,error}=await sb.from('docs').select('data').eq('col','users').eq('id',AUTH);
-  if(error||!data||!data[0])return;
-  if(sessBad(data[0].data))await kicked();
+  if(error)return;
+  if(!data||!data[0]||sessBad(data[0].data))await kicked();
 }
-setInterval(()=>{sessCheck().catch(()=>{})},30000);
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&AUTH&&!KICKING)setTimeout(()=>kicked(),0)});
+window.addEventListener('focus',()=>sessCheck().catch(()=>{}));
+window.addEventListener('pageshow',()=>sessCheck().catch(()=>{}));
+setInterval(()=>{sessCheck().catch(()=>{})},15000);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sessCheck().catch(()=>{})});
 async function go(p,reload=true){Object.assign(st,p);if(reload)await loadAll();ME=byId('users',meId())||null;if(sessBad(ME)){await kicked();return}render()}
 function render(){
@@ -547,7 +553,7 @@ const A={
   toggleDrop(){st.drop=!st.drop;render()},
   pub(d){st.drop=false;go({page:'board',btab:d.v,read:''})},
   set(d){st[d.k]=d.v;if(d.k==='lt'||d.k==='lec')st.ses='';render()},
-  async logout(){await sb.auth.signOut({scope:'local'});lsSet('mr_sess','');AUTH=null;ME=null;await go({page:'',lec:'',ses:''})},
+  async logout(){AUTH=null;ME=null;lsSet('mr_sess','');await sb.auth.signOut({scope:'local'});await go({page:'',lec:'',ses:''})},
   wk(d){st.wk=d.v==='0'?0:Number(st.wk||0)+Number(d.v);render()},
   openLec(d){go({page:'lectures',stu:'',lec:d.id,lt:'ses',ses:''})},
   openSes(d){go({ses:d.id,st:'att',exam:''})},
