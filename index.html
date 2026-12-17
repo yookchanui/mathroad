@@ -414,7 +414,7 @@ function reqTable(){
   const rows=[];C('users').filter(u=>u.role==='student'&&!isLeft(u)).forEach(u=>clinicReq(u).forEach(x=>rows.push({u,...x})));
   rows.sort((a,b)=>(a.bk?1:0)-(b.bk?1:0)||a.u.name.localeCompare(b.u.name,'ko'));
   const n=rows.filter(x=>!x.bk).length;
-  return`<h3 style="margin-top:26px">클리닉 필수 대상 <span class="muted" style="font-weight:400">미예약 ${n}명 · 예약 ${rows.length-n}명</span></h3><p class="hint" style="margin-top:-4px">각 강의의 가장 최근 차시에서 과제가 100%가 아니거나 시험이 만점이 아닌 학생이에요.</p>${rows.length?`<div class="tw"><table><thead><tr><th>학생</th><th>강의</th><th>차시</th><th>사유</th><th>예약</th></tr></thead><tbody>${rows.map(x=>`<tr><td><button class="lnk" data-a="openStu2" data-id="${x.u.id}">${esc(x.u.name)}</button></td><td>${tagH(x.l.tag)} ${esc(x.l.name)}</td><td>${x.s.no}차시 ${dl(x.s.date)}</td><td>${esc(x.r.join(', '))}</td><td>${x.bk?`<span class="tag g">${dl(x.bk.date)} ${esc(x.bk.start)}</span>`:'<span class="tag r">미예약</span>'}</td></tr>`).join('')}</tbody></table></div>`:empty('지금 클리닉 필수 대상이 없어요.')}`;
+  return`<div class="toolbar" style="justify-content:space-between;margin:26px 0 8px"><h3 style="margin:0">클리닉 필수 대상 <span class="muted" style="font-weight:400">미예약 ${n}명 · 예약 ${rows.length-n}명</span></h3><button class="btn sm" data-a="remindNow">클리닉 예약 안내 지금 보내기</button></div><p class="hint" style="margin:-4px 0 6px">토요일 밤 10시에는 월요일 클리닉 안내가 자동으로 나가요.</p><p class="hint" style="margin-top:-4px">각 강의의 가장 최근 차시에서 과제가 100%가 아니거나 시험이 만점이 아닌 학생이에요.</p>${rows.length?`<div class="tw"><table><thead><tr><th>학생</th><th>강의</th><th>차시</th><th>사유</th><th>예약</th></tr></thead><tbody>${rows.map(x=>`<tr><td><button class="lnk" data-a="openStu2" data-id="${x.u.id}">${esc(x.u.name)}</button></td><td>${tagH(x.l.tag)} ${esc(x.l.name)}</td><td>${x.s.no}차시 ${dl(x.s.date)}</td><td>${esc(x.r.join(', '))}</td><td>${x.bk?`<span class="tag g">${dl(x.bk.date)} ${esc(x.bk.start)}</span>`:'<span class="tag r">미예약</span>'}</td></tr>`).join('')}</tbody></table></div>`:empty('지금 클리닉 필수 대상이 없어요.')}`;
 }
 function vClinic(){
   const days=weekDays(),K=C('clinics');
@@ -515,13 +515,13 @@ function fAtt(k){
   const L=myLecs(k);
   return`<h2 style="font-size:26px;margin:0 0 14px">출결·과제</h2>`+(L.length?L.map(l=>{const S2=sesOf(l.id).reverse();return`<h3>${esc(l.name)}</h3>${S2.length?`<div class="tw" style="margin-bottom:18px"><table><thead><tr><th>차시</th><th>날짜</th><th>출결</th><th>과제</th><th style="width:200px">완성도</th></tr></thead><tbody>${S2.map(s=>{const a=s.att?.[k.id];return`<tr><td>${s.no}차시 ${esc(s.title)}</td><td style="white-space:nowrap">${dl(s.date)}</td><td>${a?.s?`<span class="tag ${attCls(a.s)}">${esc(a.s)}</span>`:'<span class="muted">-</span>'}</td><td>${esc(s.hw?.title||'-')}</td><td>${s.hw?.pct?.[k.id]!==undefined&&s.hw?.pct?.[k.id]!==''?`<div class="pb"><span class="pbt"><i style="width:${Math.max(0,Math.min(100,Number(s.hw.pct[k.id])))}%"></i></span><b>${esc(s.hw.pct[k.id])}%</b></div>`:'<span class="muted">-</span>'}</td></tr>`}).join('')}</tbody></table></div>`:empty('차시가 없어요.')}`}).join(''):empty('수강 중인 강의가 없어요.'));
 }
-function clinicReq(k){
+function clinicReq(k,pubOnly){
   const out=[];
   for(const l of C('lectures').filter(l=>(l.status||'active')==='active'&&(l.students||[]).includes(k.id))){
     const S=sesOf(l.id).filter(s=>s.date<=today()),s=S[S.length-1];if(!s)continue;
     const r=[],pv=s.hw?.pct?.[k.id];
     if(pv!==undefined&&pv!==''&&Number(pv)<100)r.push(`과제 ${pv}%`);
-    C('exams').filter(e=>e.ses===s.id&&(e.pub||staff(ME))).forEach(e=>{const v=e.scores?.[k.id];if(v!==undefined&&v!==''&&Number(v)<Number(e.max))r.push(`${e.name} ${v}/${e.max}점`)});
+    C('exams').filter(e=>e.ses===s.id&&(e.pub||(!pubOnly&&staff(ME)))).forEach(e=>{const v=e.scores?.[k.id];if(v!==undefined&&v!==''&&Number(v)<Number(e.max))r.push(`${e.name} ${v}/${e.max}점`)});
     if(r.length){const bk=C('clinics').filter(c=>c.date>=s.date&&(c.book||[]).some(b=>b.sid===k.id)).sort((a,b)=>a.date.localeCompare(b.date));out.push({l,s,r,bk:bk[0]||null})}
   }
   return out;
@@ -578,6 +578,12 @@ function askDel(msg,fn){modal('삭제할까요?',`<p>${esc(msg)}</p><p class="hi
 const A={
   noop(){},
   closeM,
+  remindNow(){
+    const days=[...new Set(C('clinics').filter(c=>c.date>=today()).map(c=>c.date))].sort();
+    if(!days.length){toast('앞으로 열린 클리닉 세션이 없어요');return}
+    const cnt=()=>{const S=[];C('users').filter(u=>u.role==='student'&&!isLeft(u)).forEach(u=>clinicReq(u,true).filter(x=>!x.bk).forEach(()=>S.push(u)));const n=S.reduce((a,u)=>a+1+(u.parent&&byId('users',u.parent)?1:0),0);return{s:new Set(S.map(u=>u.id)).size,n}};
+    const c=cnt(),def=days.find(d=>d>today())||days[0];
+    modal('클리닉 예약 안내 보내기',`<label>어느 클리닉 안내인가요?<select name="day">${days.map(d=>`<option value="${d}" ${d===def?'selected':''}>${dl(d)} ${esc(C('clinics').filter(k=>k.date===d).sort((a,b)=>a.start.localeCompare(b.start)).map(k=>k.start+'~'+k.end).join(', '))}</option>`).join('')}</select></label><p>클리닉 필수인데 아직 예약 안 한 학생 <b>${c.s}명</b>과 학부모에게 보내요. (약 ${c.n}건)</p><p class="hint">공개한 시험 점수만 반영돼요. 보내면 되돌릴 수 없어요.</p>`,async o=>{if(!c.n)return merr('보낼 학생이 없어요');$('#merr').textContent='보내는 중…';const r=await notify({type:'remindNow',day:o.day});await load('messages');toast(r.note?r.note:`클리닉 예약 안내 ${r.sent||0}건을 보냈어요${r.failed?` (실패 ${r.failed}건)`:''}`)},'보내기')},
   openStu2(d){go({page:'users',stu:d.id,lec:'',ses:''})},
   openStu(d){st.stu=d.id;render();window.scrollTo(0,0)},
   stuStatus(d){const u=byId('users',d.id),left=isLeft(u);modal(left?'재원 처리':'퇴원 처리',`<p>${esc(u.name)} 학생을 ${left?'다시 재원생으로':'퇴원생으로'} 바꿔요.</p>`+fld(left?'재원 날짜':'퇴원 날짜','d',today(),'date','required')+(left?'':`<p class="hint">퇴원해도 기록은 그대로 남고, 재원 처리로 언제든 되돌릴 수 있어요.</p>`),async o=>{await freshSave('users',u.id,x=>{x.status=left?'active':'left';x.hist=[...(x.hist||[]),{s:x.status,d:o.d}]});toast(left?'재원 처리했어요':'퇴원 처리했어요')},left?'재원 처리':'퇴원 처리')},
